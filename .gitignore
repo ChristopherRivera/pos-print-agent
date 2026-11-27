@@ -1,0 +1,23 @@
+# Binarios compilados (se publican en GitHub Releases)
+*.exe
+*.dll
+*.so
+*.dylib
+*.zip
+
+# Logs locales y rotación
+*.log
+*.log.old
+
+# Configuraciones locales por PC
+pos_config.json
+printer_config.json
+
+# Carpeta temporal de empaquetado local
+release/
+
+# Sistema operativo / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
