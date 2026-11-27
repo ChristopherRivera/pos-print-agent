@@ -1,47 +1,66 @@
-# 🖨️ Óptica Print (`pos-print-agent`) — Agente Nativo de Impresión Térmica ESC/POS
+# 🖨️ Óptica Print (`pos-print-agent`) — Agente Multiplataforma de Impresión Térmica ESC/POS
 
 [![GitHub](https://img.shields.io/badge/Developer-ChristopherRivera-181717?style=for-the-badge&logo=github)](https://github.com/ChristopherRivera/pos-print-agent)
-[![Release](https://img.shields.io/badge/Release-v1.5.0-6366f1?style=for-the-badge)](https://github.com/ChristopherRivera/pos-print-agent/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v2.0.0-6366f1?style=for-the-badge)](https://github.com/ChristopherRivera/pos-print-agent/releases/latest)
 [![Go](https://img.shields.io/badge/Go-1.21+-00ADD8?style=for-the-badge&logo=go&logoColor=white)](https://golang.org)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://microsoft.com)
+[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-0078D6?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg?style=for-the-badge)](./LICENSE)
 
-Agente local ultraliviano escrito en **Go (Golang)** diseñado para reemplazar conectores heredados en Java (como *FacturacionCOM Print*). Permite **impresión térmica directa, instantánea y silenciosa (sin diálogo `Ctrl+P`)**, timbre electrónico **PDF417 (SII Chile)**, corte automático de papel y apertura de gaveta monedero por pulso RJ11 desde cualquier ERP web (`HTTPS` o `HTTP`) y **Facturación.cl**.
+Agente local ultraliviano escrito en **Go (Golang)** para **Windows, Linux y macOS**, diseñado para reemplazar conectores heredados en Java (como *FacturacionCOM Print*). Permite **impresión térmica directa, instantánea y silenciosa (sin diálogo `Ctrl+P`)**, timbre electrónico **PDF417 (SII Chile)**, corte automático de papel y apertura de gaveta monedero por pulso RJ11 desde cualquier ERP web (`HTTPS` o `HTTP`) y **Facturación.cl**.
 
 ---
 
-## ⚡ Características Principales (`v1.5.0`)
+## ⚡ Características Principales (`v2.0.0`)
 
-1. **Binario Único sin Dependencias**: Un solo archivo `OpticaPrint.exe` (~7.6 MB). No requiere Java, .NET, Node.js ni librerías externas.
-2. **Consumo Mínimo**: ~6 MB de memoria RAM en segundo plano junto al reloj de Windows (System Tray).
-3. **Instancia Única + Aviso Inteligente**: Evita abrir procesos duplicados. Al ejecutarlo manualmente muestra un aviso nativo preguntando si deseas abrir el Panel de Control; al iniciar con Windows arranca silenciosamente (`--silent`).
-4. **Compatible con ERPs en HTTPS**: Incluye cabecera `Access-Control-Allow-Private-Network: true` (CORS + PNA para Chrome/Edge modernos).
-5. **Inyección Directa en Windows Spooler (`winspool.drv`)**: Envío en modo **RAW** sin ventanas emergentes, con soporte para corte automático, pulso RJ11 para gaveta y persistencia de impresora predeterminada (`80mm` / `58mm`).
-6. **Reemplazo Nativo de Facturación.cl**: Servidor WebSocket RFC 6455 en `ws://127.0.0.1:8005/` con generación nativa ESC/POS de timbre **PDF417 (TED SII)**.
-7. **Estabilidad en Producción**: Rotación automática de logs (`optica-print.log` a 5 MB), recuperación del ícono de bandeja tras reinicio de `explorer.exe` y fallback seguro de carpeta de datos en `%LOCALAPPDATA%\OpticaPrint`.
-
----
-
-## 📥 Descarga para Clientes (Windows)
-
-Descarga el ejecutable listo para usar desde la sección de **[Releases](https://github.com/ChristopherRivera/pos-print-agent/releases/latest)** (`OpticaPrint.exe`).
-
-1. Ejecuta `OpticaPrint.exe`.
-2. Cuando aparezca el aviso, haz clic en **Sí** para abrir el Panel de Control (`http://127.0.0.1:8989/`).
-3. En **Impresoras Térmicas**, selecciona tu impresora, haz clic en **Guardar Impresora Predeterminada** y prueba con **Imprimir Ticket de Prueba**.
-4. En **Ajustes de Windows**, activa **Iniciar con Windows** para que arranque automáticamente al encender el PC.
+1. **Multiplataforma sin Dependencias (CGO=0)**: Binario único nativo para **Windows x64** (`winspool.drv`), **Linux x64** (`CUPS` + `/dev/usb/lp*`) y **macOS Apple Silicon / Intel** (`CUPS`). No requiere Java, .NET, Python ni Node.js.
+2. **Consumo Mínimo**: ~6 MB de memoria RAM en segundo plano.
+3. **Instancia Única + Aviso Inteligente**: Evita procesos duplicados (Mutex Win32 en Windows / `flock` en Linux y macOS). Al iniciar automáticamente con el S.O. corre en modo silencioso (`--silent`).
+4. **Inicio Automático Nativo por S.O.**:
+   - **Windows**: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+   - **Linux**: `~/.config/autostart/opticaprint.desktop`
+   - **macOS**: `~/Library/LaunchAgents/cl.opticaprint.agent.plist`
+5. **Compatible con ERPs en HTTPS**: Incluye cabecera `Access-Control-Allow-Private-Network: true` (CORS + PNA para Chrome/Edge modernos).
+6. **Reemplazo Nativo de Facturación.cl**: Servidor WebSocket RFC 6455 en `ws://127.0.0.1:8005/` con generación nativa ESC/POS de timbre **PDF417 (TED SII)** idéntico en Windows, Linux y macOS.
+7. **Estabilidad en Producción**: Rotación automática de logs (`optica-print.log` a 5 MB), persistencia de impresora predeterminada (`80mm`/`58mm`) y carpeta de datos con fallback seguro por S.O.
 
 ---
 
-## 🚀 Compilación desde Código Fuente
+## 📥 Descarga para Clientes (Windows, Linux y macOS)
+
+Descarga el binario para tu sistema operativo desde **[Releases](https://github.com/ChristopherRivera/pos-print-agent/releases/latest)**:
+
+- **Windows (64-bit):** `OpticaPrint_windows_amd64.exe` → Doble clic y sigue el aviso para abrir `http://127.0.0.1:8989/`.
+- **Linux (Ubuntu, Mint, Debian, Fedora, Arch/CachyOS):** `OpticaPrint_linux_amd64`
+  ```bash
+  chmod +x OpticaPrint_linux_amd64
+  ./OpticaPrint_linux_amd64
+  ```
+- **macOS (M1/M2/M3/M4):** `OpticaPrint_macos_arm64` · **macOS (Intel):** `OpticaPrint_macos_amd64`
+  ```bash
+  chmod +x OpticaPrint_macos_arm64
+  xattr -d com.apple.quarantine OpticaPrint_macos_arm64
+  ./OpticaPrint_macos_arm64
+  ```
+
+---
+
+## 🚀 Compilación Multiplataforma desde Código Fuente
 
 ```powershell
-git clone https://github.com/ChristopherRivera/pos-print-agent.git
-cd pos-print-agent
-go build -ldflags "-s -w -H=windowsgui" -o OpticaPrint.exe main.go
-```
+# Windows x64 (sin consola)
+$env:GOOS="windows"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"
+go build -ldflags "-s -w -H=windowsgui" -o OpticaPrint_windows_amd64.exe .
 
-*Nota: `-H=windowsgui` compila la app sin ventana negra de consola. Para desarrollo con logs en consola usa `go run main.go`.*
+# Linux x64
+$env:GOOS="linux"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"
+go build -ldflags "-s -w" -o OpticaPrint_linux_amd64 .
+
+# macOS Apple Silicon (M1-M4) y macOS Intel
+$env:GOOS="darwin"; $env:GOARCH="arm64"; $env:CGO_ENABLED="0"
+go build -ldflags "-s -w" -o OpticaPrint_macos_arm64 .
+$env:GOOS="darwin"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"
+go build -ldflags "-s -w" -o OpticaPrint_macos_amd64 .
+```
 
 ---
 
