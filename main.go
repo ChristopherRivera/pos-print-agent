@@ -47,7 +47,7 @@ var (
 	dataDir    string
 )
 
-const appVersion = "2.0.0"
+const appVersion = "2.1.0"
 
 // getDataDir devuelve una carpeta con permisos de escritura (carpeta del exe o fallback por S.O.)
 func getDataDir() string {
@@ -895,10 +895,20 @@ func startFacturacionClWebSocketServer(port string) {
 		WriteTimeout: 30 * time.Second,
 	}
 
+	facturacionSrvMutex.Lock()
+	facturacionServer = server
+	facturacionSrvMutex.Unlock()
+
 	addLog("SYSTEM", "INFO", "Servidor WebSocket para Facturacion.cl activo en ws://127.0.0.1:%s/", port)
 	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		addLog("SYSTEM", "ERROR", "Fallo servidor Facturación: %v", err)
 	}
+
+	facturacionSrvMutex.Lock()
+	if facturacionServer == server {
+		facturacionServer = nil
+	}
+	facturacionSrvMutex.Unlock()
 }
 
 // =========================================================================
@@ -1543,7 +1553,7 @@ const htmlDashboard = `<!DOCTYPE html>
       <div class="brand-icon">🖨️</div>
       <div class="brand-text">
         <h1>ÓpticaPrint Server</h1>
-        <p>Centro de Control Dual &bull; v2.0.0 (Windows / Linux / macOS)</p>
+        <p>Centro de Control Dual &bull; v2.1.0 (Windows / Linux / macOS)</p>
       </div>
     </div>
     <div style="display: flex; align-items: center; gap: 10px;">
@@ -1565,7 +1575,7 @@ const htmlDashboard = `<!DOCTYPE html>
     <button class="tab-btn" onclick="switchTab('logs')">📋 Monitor en Vivo</button>
     <button class="tab-btn" onclick="switchTab('settings')">⚙️ Ajustes de Windows</button>
     <button class="tab-btn" onclick="switchTab('api')">📖 Guía de Integración</button>
-    <button class="tab-btn" onclick="switchTab('pos')">💳 Terminal POS (Beta)</button>
+    <button class="tab-btn" id="tabBtnPos" onclick="switchTab('pos')" style="display: none;">💳 Terminal POS (Beta)</button>
   </div>
 
   <div class="container">
@@ -1574,20 +1584,20 @@ const htmlDashboard = `<!DOCTYPE html>
       <div class="grid-4">
         <div class="card">
           <div class="card-title">🌐 Servidor REST ERP</div>
-          <div class="kpi-num" style="color: #34d399;">Puerto 8989</div>
-          <div class="kpi-sub">http://127.0.0.1:8989 &bull; En Línea</div>
+          <div class="kpi-num" id="kpiErpPort" style="color: #34d399;">Puerto 8989</div>
+          <div class="kpi-sub" id="kpiErpStatus">http://127.0.0.1:8989 &bull; En Línea</div>
         </div>
         <div class="card">
           <div class="card-title">⚡ Facturación.cl WS</div>
-          <div class="kpi-num" style="color: #60a5fa;">Puerto 8005</div>
-          <div class="kpi-sub">ws://127.0.0.1:8005 &bull; Conectado</div>
+          <div class="kpi-num" id="kpiFactPort" style="color: #60a5fa;">Puerto 8005</div>
+          <div class="kpi-sub" id="kpiFactStatus">ws://127.0.0.1:8005 &bull; Conectado</div>
         </div>
         <div class="card">
           <div class="card-title">🖨️ Impresora Térmica</div>
           <div class="kpi-num" id="kpiPrinter" style="font-size: 16px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">Cargando...</div>
           <div class="kpi-sub" id="kpiPrinterSub">Predeterminada Windows</div>
         </div>
-        <div class="card">
+        <div class="card" id="kpiPosCard" style="display: none;">
           <div class="card-title">💳 Terminal POS</div>
           <div class="kpi-num" id="kpiPos" style="font-size: 16px; color: #c084fc;">Transbank</div>
           <div class="kpi-sub" id="kpiPosSub">COM1 &bull; 115200 bps</div>
@@ -1602,7 +1612,7 @@ const htmlDashboard = `<!DOCTYPE html>
         <div style="display: flex; gap: 12px; flex-wrap: wrap;">
           <button class="btn btn-primary" onclick="testPrint()">🖨️ Imprimir Ticket de Prueba</button>
           <button class="btn btn-success" onclick="openDrawer()">💵 Abrir Gaveta Monedero</button>
-          <button class="btn" onclick="pollPos()">💓 Probar Comunicación POS (Ping)</button>
+          <button class="btn" id="btnQuickPollPos" onclick="pollPos()" style="display: none;">💓 Probar Comunicación POS (Ping)</button>
           <button class="btn" onclick="switchTab('logs')">📋 Ir al Monitor de Eventos</button>
         </div>
       </div>
@@ -1832,6 +1842,61 @@ console.log('Autorización:', voucher.authorization_code, 'Voucher:', voucher.vo
     <div id="tab-settings" class="tab-content">
       <div class="card" style="margin-bottom: 24px;">
         <div class="card-header">
+          <div class="card-title">🧩 Módulos y Servicios Independientes</div>
+        </div>
+        <p style="color: var(--text-muted); margin-bottom: 16px;">
+          Activa o desactiva cada conector de forma independiente sin afectar el otro, y decide si mostrar las opciones experimentales de máquinas Getnet / POS.
+        </p>
+        <div style="display: flex; flex-direction: column; gap: 14px;">
+          <div class="switch-wrapper" onclick="toggleAgentModule('enable_facturacion_ws')">
+            <label class="switch">
+              <input type="checkbox" id="chkFactWs" disabled>
+              <span class="slider"></span>
+            </label>
+            <div>
+              <div style="font-weight: 700; font-size: 13px;">⚡ WebSocket Facturación.cl (Puerto 8005)</div>
+              <div style="font-size: 11px; color: var(--text-muted);">Permite desactivar Facturación.cl y dejar solo la API del ERP (o viceversa).</div>
+            </div>
+          </div>
+          <div class="switch-wrapper" onclick="toggleAgentModule('enable_erp_print_api')">
+            <label class="switch">
+              <input type="checkbox" id="chkErpApi" disabled>
+              <span class="slider"></span>
+            </label>
+            <div>
+              <div style="font-weight: 700; font-size: 13px;">🖨️ API de Impresión ERP (/print y /drawer en Puerto 8989)</div>
+              <div style="font-size: 11px; color: var(--text-muted);">Mantiene el panel web disponible mientras activa o pausa la impresión desde el ERP.</div>
+            </div>
+          </div>
+          <div class="switch-wrapper" onclick="toggleAgentModule('show_getnet_pos')">
+            <label class="switch">
+              <input type="checkbox" id="chkShowGetnet" disabled>
+              <span class="slider"></span>
+            </label>
+            <div>
+              <div style="font-weight: 700; font-size: 13px;">💳 Mostrar Módulo Getnet / Terminal POS (Beta)</div>
+              <div style="font-size: 11px; color: var(--text-muted);">Oculto por defecto. Actívalo solo si deseas probar la integración con terminales Getnet/POS.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom: 24px;">
+        <div class="card-header">
+          <div class="card-title">🚀 Actualizaciones Automáticas (GitHub Releases)</div>
+          <button class="btn btn-primary" id="btnCheckUpdate" onclick="checkAppUpdates()">🔍 Buscar Actualizaciones</button>
+        </div>
+        <p style="color: var(--text-muted); margin-bottom: 12px;">
+          Repositorio oficial: <a href="https://github.com/ChristopherRivera/pos-print-agent" target="_blank" style="color: #60a5fa; text-decoration: none;">ChristopherRivera/pos-print-agent</a> &bull; Versión instalada: <strong style="color: #34d399;">v2.1.0</strong>
+        </p>
+        <div id="updateStatusBox" style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">
+          Presiona "Buscar Actualizaciones" para consultar el último release en GitHub.
+        </div>
+        <button class="btn btn-success" id="btnApplyUpdate" onclick="applyAppUpdate()" style="display: none;">⬇️ Descargar e Instalar Actualización</button>
+      </div>
+
+      <div class="card" style="margin-bottom: 24px;">
+        <div class="card-header">
           <div class="card-title">🖥️ Inicio Automático con el Sistema Operativo</div>
         </div>
         <p style="color: var(--text-muted); margin-bottom: 16px;">
@@ -1855,7 +1920,7 @@ console.log('Autorización:', voucher.authorization_code, 'Voucher:', voucher.vo
           </tr>
           <tr style="border-bottom: 1px solid var(--card-border);">
             <td style="padding: 8px 0; color: var(--text-muted);">Versión:</td>
-            <td style="padding: 8px 0; font-weight: bold; color: #34d399;">v2.0.0 (Multiplataforma)</td>
+            <td style="padding: 8px 0; font-weight: bold; color: #34d399;">v2.1.0 (Multiplataforma)</td>
           </tr>
           <tr style="border-bottom: 1px solid var(--card-border);">
             <td style="padding: 8px 0; color: var(--text-muted);">Arquitectura:</td>
@@ -1934,12 +1999,113 @@ console.log('Autorización:', voucher.authorization_code, 'Voucher:', voucher.vo
 
     async function loadAllData() {
       await Promise.all([
+        loadAgentConfig(),
         loadPrinters(),
         autoDetectPosPorts(),
         loadPosConfig(),
         loadAutoStartStatus(),
         fetchLogs()
       ]);
+    }
+
+    let currentAgentCfg = { enable_facturacion_ws: true, enable_erp_print_api: true, show_getnet_pos: false };
+    let pendingUpdateUrl = '';
+
+    async function loadAgentConfig() {
+      try {
+        const res = await fetch('/api/agent-config');
+        currentAgentCfg = await res.json();
+        applyAgentUiState(currentAgentCfg);
+      } catch (e) {}
+    }
+
+    function applyAgentUiState(cfg) {
+      const chkFact = document.getElementById('chkFactWs');
+      const chkErp = document.getElementById('chkErpApi');
+      const chkPos = document.getElementById('chkShowGetnet');
+      if (chkFact) chkFact.checked = !!cfg.enable_facturacion_ws;
+      if (chkErp) chkErp.checked = !!cfg.enable_erp_print_api;
+      if (chkPos) chkPos.checked = !!cfg.show_getnet_pos;
+
+      const factSub = document.getElementById('kpiFactStatus');
+      if (factSub) {
+        factSub.innerHTML = cfg.enable_facturacion_ws
+          ? 'ws://127.0.0.1:8005 &bull; Conectado'
+          : '<span style="color:#f87171;">Desactivado por configuración</span>';
+      }
+      const erpSub = document.getElementById('kpiErpStatus');
+      if (erpSub) {
+        erpSub.innerHTML = cfg.enable_erp_print_api
+          ? 'http://127.0.0.1:8989 &bull; En Línea'
+          : '<span style="color:#fbbf24;">Solo Panel Web (API Impresión Pausada)</span>';
+      }
+
+      const showPos = !!cfg.show_getnet_pos;
+      const tabPos = document.getElementById('tabBtnPos');
+      const kpiPos = document.getElementById('kpiPosCard');
+      const quickPos = document.getElementById('btnQuickPollPos');
+      if (tabPos) tabPos.style.display = showPos ? 'inline-flex' : 'none';
+      if (kpiPos) kpiPos.style.display = showPos ? 'block' : 'none';
+      if (quickPos) quickPos.style.display = showPos ? 'inline-flex' : 'none';
+      if (!showPos && activeTab === 'pos') {
+        switchTab('dashboard');
+      }
+    }
+
+    async function toggleAgentModule(field) {
+      const next = Object.assign({}, currentAgentCfg);
+      next[field] = !next[field];
+      try {
+        const res = await fetch('/api/agent-config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(next)
+        });
+        currentAgentCfg = await res.json();
+        applyAgentUiState(currentAgentCfg);
+      } catch (e) {}
+    }
+
+    async function checkAppUpdates() {
+      const box = document.getElementById('updateStatusBox');
+      const btnApply = document.getElementById('btnApplyUpdate');
+      if (box) box.innerHTML = '<span style="color:#fbbf24;">Consultando GitHub Releases...</span>';
+      if (btnApply) btnApply.style.display = 'none';
+      try {
+        const res = await fetch('/api/update/check');
+        const data = await res.json();
+        if (data.error) {
+          box.innerHTML = '<span style="color:#f87171;">Error: ' + escapeHtml(data.error) + '</span>';
+          return;
+        }
+        if (data.update_available && data.download_url) {
+          pendingUpdateUrl = data.download_url;
+          box.innerHTML = '<span style="color:#34d399; font-weight:bold;">¡Nueva versión disponible: v' + escapeHtml(data.latest_version) + '!</span>';
+          if (btnApply) btnApply.style.display = 'inline-flex';
+        } else {
+          box.innerHTML = '<span style="color:#34d399;">Ya tienes la última versión instalada (v' + escapeHtml(data.current_version) + ').</span>';
+        }
+      } catch (e) {
+        if (box) box.innerHTML = '<span style="color:#f87171;">No se pudo verificar actualizaciones.</span>';
+      }
+    }
+
+    async function applyAppUpdate() {
+      const box = document.getElementById('updateStatusBox');
+      if (box) box.innerHTML = '<span style="color:#fbbf24;">Descargando e instalando actualización... El servicio se reiniciará automáticamente.</span>';
+      try {
+        const res = await fetch('/api/update/apply', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ download_url: pendingUpdateUrl })
+        });
+        const data = await res.json();
+        if (!data.success && box) {
+          box.innerHTML = '<span style="color:#f87171;">Error: ' + escapeHtml(data.error) + '</span>';
+        }
+      } catch (e) {
+        setTimeout(function() { location.reload(); }, 2500);
+      }
     }
 
     async function autoDetectPosPorts() {
@@ -2362,9 +2528,17 @@ func main() {
 	initLogger()
 	loadPrinterConfig()
 	loadPosConfig()
+	loadAgentConfig()
 
 	// Pre-calentar la caché de impresoras en segundo plano para responder en 0ms
 	go GetWindowsPrinters()
+
+	go func() {
+		res := checkForUpdates("")
+		if res.Error == "" && res.UpdateAvailable {
+			addLog("SYSTEM", "INFO", "Nueva versión disponible en GitHub: v%s (actual: v%s)", res.LatestVersion, res.CurrentVersion)
+		}
+	}()
 
 	// Si se ejecutó manualmente (sin --silent), avisar al cliente y ofrecer abrir el Panel de Administración
 	if !isSilentMode() {
@@ -2381,8 +2555,8 @@ func main() {
 	addLog("SYSTEM", "INFO", "  Directorio de datos:           %s", getDataDir())
 	addLog("SYSTEM", "INFO", "==========================================================")
 
-	// 1. WebSocket Server para Facturación.cl (8005)
-	go startFacturacionClWebSocketServer(facturacionPort)
+	// 1. WebSocket Server para Facturación.cl (8005) según configuración
+	syncFacturacionServer(facturacionPort)
 
 	// 2. HTTP Server con Panel de Control y API para Nuestro ERP (8989)
 	go func() {
@@ -2418,6 +2592,67 @@ func main() {
 			logHistory = []LogEntry{}
 			logMutex.Unlock()
 			w.WriteHeader(http.StatusOK)
+		})
+
+		mux.HandleFunc("/api/agent-config", func(w http.ResponseWriter, r *http.Request) {
+			if EnableCORS(w, r) {
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			if r.Method == http.MethodPost {
+				var req AgentConfig
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				if err := saveAgentConfig(req); err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
+				syncFacturacionServer(facturacionPort)
+				addLog("SYSTEM", "INFO", "Módulos actualizados -> Facturación WS: %v | API ERP: %v | Getnet Visible: %v",
+					req.EnableFacturacionWS, req.EnableErpPrintAPI, req.ShowGetnetPOS)
+			}
+			json.NewEncoder(w).Encode(getAgentConfig())
+		})
+
+		mux.HandleFunc("/api/update/check", func(w http.ResponseWriter, r *http.Request) {
+			if EnableCORS(w, r) {
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(checkForUpdates(""))
+		})
+
+		mux.HandleFunc("/api/update/apply", func(w http.ResponseWriter, r *http.Request) {
+			if EnableCORS(w, r) {
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			var body struct {
+				DownloadURL string `json:"download_url"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			dlURL := strings.TrimSpace(body.DownloadURL)
+			if dlURL == "" {
+				res := checkForUpdates("")
+				if res.Error != "" {
+					w.WriteHeader(http.StatusBadRequest)
+					json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "error": res.Error})
+					return
+				}
+				if !res.UpdateAvailable || res.DownloadURL == "" {
+					json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "error": "No hay actualizaciones disponibles"})
+					return
+				}
+				dlURL = res.DownloadURL
+			}
+			if err := applySelfUpdate(dlURL); err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "error": err.Error()})
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]interface{}{"success": true})
 		})
 
 		mux.HandleFunc("/api/logs/download", func(w http.ResponseWriter, r *http.Request) {
@@ -2688,6 +2923,14 @@ func main() {
 
 		mux.HandleFunc("/print", func(w http.ResponseWriter, r *http.Request) {
 			if EnableCORS(w, r) {
+				return
+			}
+			if !getAgentConfig().EnableErpPrintAPI {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				json.NewEncoder(w).Encode(map[string]interface{}{
+					"success": false,
+					"error":   "API de impresión ERP desactivada en configuración",
+				})
 				return
 			}
 			var payload PrintPayload
